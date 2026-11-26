@@ -1,0 +1,77 @@
+# Paperclip for Flux: the upstream release image without the parts Flux never
+# uses, so it fits the 5,000 MB (compressed) image limit.
+#
+# Dropped:
+#   /opt/paperclip-runner  remote sandbox provider pack (~3.7 GB unpacked).
+#                          Only remote OpenCode/ACPX runs in external sandboxes
+#                          (Daytona etc.) read it; local adapters never do.
+#   gemini, kimi, opencode CLIs (~565 MB). Claude Code and Codex stay.
+#   tailscale               only for `bind=tailnet`; Flux exposes the port.
+#
+# Files are copied into a clean base. Deleting them in a layer on top of the
+# upstream image would not make the pull any smaller.
+#
+# UPSTREAM is pinned by digest; bump it together with PAPERCLIP_VERSION.
+ARG UPSTREAM=ghcr.io/paperclipai/paperclip@sha256:bdf38d10544dc6c831e16dc027f23ad586353ef3be1a1b2c6979e63b956aceb1
+
+FROM ${UPSTREAM} AS upstream
+
+FROM node:24.22.3-trixie-slim
+ARG PAPERCLIP_VERSION=2026.1117.0
+# Upstream's stamped values (docker inspect <UPSTREAM>), so the UI and
+# /api/health report the real release.
+ARG PAPERCLIP_BUILD_VERSION=v2026.1117.0-0-gc0f132898
+ARG PAPERCLIP_BUILD_COMMIT=c0f132898d2a2677312d8c72096187b27a3d9a38
+LABEL org.opencontainers.image.title="paperclip-flux" \
+      org.opencontainers.image.description="Paperclip packaged for Flux" \
+      org.opencontainers.image.version="${PAPERCLIP_VERSION}" \
+      org.opencontainers.image.licenses="MIT"
+
+# Same OS tools as upstream (base + production stages), minus tailscale.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates gosu curl gh git wget ripgrep python3 tini openssh-client jq \
+  && rm -rf /var/lib/apt/lists/* \
+  && corepack enable \
+  && usermod -d /paperclip node \
+  && mkdir -p /paperclip \
+  && chown node:node /paperclip
+
+# Agent CLIs kept: Claude Code (claude_local) and Codex (codex_local).
+COPY --from=upstream /usr/local/lib/node_modules/@anthropic-ai /usr/local/lib/node_modules/@anthropic-ai
+COPY --from=upstream /usr/local/lib/node_modules/@openai /usr/local/lib/node_modules/@openai
+RUN ln -s ../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe /usr/local/bin/claude \
+  && ln -s ../lib/node_modules/@openai/codex/bin/codex.js /usr/local/bin/codex \
+  && claude --version && codex --version
+
+COPY --from=upstream /usr/local/bin/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+COPY --link --from=upstream /app/node_modules /app/node_modules
+COPY --from=upstream --exclude=node_modules /app /app
+
+COPY flux-bootstrap.mjs /usr/local/lib/paperclip-flux/flux-bootstrap.mjs
+COPY flux-start.sh /usr/local/bin/flux-start.sh
+RUN chmod +x /usr/local/bin/flux-start.sh /usr/local/bin/docker-entrypoint.sh
+
+WORKDIR /app
+# Upstream runtime environment, without PAPERCLIP_RUNNER_REMOTE_PROVIDER_PACK_PATH.
+# Flux serves the app on a public domain, so exposure is public.
+ENV NODE_ENV=production \
+  HOME=/paperclip \
+  HOST=0.0.0.0 \
+  PORT=3100 \
+  SERVE_UI=true \
+  PAPERCLIP_HOME=/paperclip \
+  PAPERCLIP_INSTANCE_ID=default \
+  PAPERCLIP_BUILD_VERSION=${PAPERCLIP_BUILD_VERSION} \
+  PAPERCLIP_BUILD_COMMIT=${PAPERCLIP_BUILD_COMMIT} \
+  USER_UID=1000 \
+  USER_GID=1000 \
+  PAPERCLIP_CONFIG=/paperclip/instances/default/config.json \
+  PAPERCLIP_DEPLOYMENT_MODE=authenticated \
+  PAPERCLIP_DEPLOYMENT_EXPOSURE=public \
+  PAPERCLIP_TELEMETRY_DISABLED=1 \
+  OPENCODE_ALLOW_ALL_MODELS=true \
+  GEMINI_SANDBOX=false
+
+EXPOSE 3100
+ENTRYPOINT ["/usr/bin/tini", "-s", "--", "flux-start.sh"]
+CMD ["node", "server/dist-runtime/index.mjs"]
