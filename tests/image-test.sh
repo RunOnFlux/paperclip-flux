@@ -28,7 +28,10 @@ field() { node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>consol
 
 docker network create "$NET" >/dev/null
 docker volume create "$VOL" >/dev/null
-docker run -d --name "$PG" --network "$NET" -e POSTGRES_USER=paperclip -e POSTGRES_PASSWORD=paperclip \
+# A password that only works percent-encoded. The app gets POSTGRES_PASSWORD, as
+# on Flux, and flux-start.sh builds DATABASE_URL from it.
+PG_PASSWORD='p@ss:w/rd%#1'
+docker run -d --name "$PG" --network "$NET" -e POSTGRES_USER=paperclip -e POSTGRES_PASSWORD="$PG_PASSWORD" \
   -e POSTGRES_DB=paperclip "$PG_IMAGE" >/dev/null
 for _ in $(seq 1 60); do docker exec "$PG" pg_isready -U paperclip -q 2>/dev/null && break; sleep 1; done
 sleep 3
@@ -36,7 +39,7 @@ echo "PostgreSQL $(docker exec "$PG" psql -U paperclip -tAc 'show server_version
 
 start_app() {
   docker run -d --name "$APP" --network "$NET" -p "$PORT:3100" -v "$VOL:/paperclip" \
-    -e DATABASE_URL="postgres://paperclip:paperclip@$PG:5432/paperclip" \
+    -e POSTGRES_PASSWORD="$PG_PASSWORD" -e POSTGRES_USER=paperclip -e POSTGRES_HOST="$PG" -e POSTGRES_PORT=5432 \
     -e PAPERCLIP_PUBLIC_URL="$BASE" \
     -e BETTER_AUTH_SECRET="$AUTH_SECRET" \
     -e PAPERCLIP_TOOL_ACTION_SIGNING_SECRET="$SIGN_SECRET" \

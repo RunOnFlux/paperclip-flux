@@ -34,7 +34,8 @@ Upstream application files are unchanged.
 
 | Variable | Value |
 |---|---|
-| `DATABASE_URL` | **required**, PostgreSQL **15 or newer**. `authenticated` + `public` refuses the embedded database, and the migrations use `NULLS NOT DISTINCT`, which 14 rejects |
+| `DATABASE_URL` | PostgreSQL **15 or newer**. `authenticated` + `public` refuses the embedded database, and the migrations use `NULLS NOT DISTINCT`, which 14 rejects |
+| `POSTGRES_PASSWORD` | instead of `DATABASE_URL`: the app's `flux-pg-cluster` component (`runonflux/flux-pg-cluster:latest-pg15`, `POSTGRES_DB=paperclip`) gets the same value as `POSTGRES_SUPERUSER_PASSWORD`, and `flux-start.sh` builds `postgresql://postgres:<password>@pgcluster:5433/paperclip`, percent-encoded. `POSTGRES_USER`, `POSTGRES_HOST`, `POSTGRES_PORT` and `POSTGRES_DB` override the parts |
 | `PAPERCLIP_PUBLIC_URL` | the app's https domain |
 | `BETTER_AUTH_SECRET` | `openssl rand -hex 32`, generated once, never changed |
 | `PAPERCLIP_TOOL_ACTION_SIGNING_SECRET` | `openssl rand -hex 32`, generated once, never changed |
