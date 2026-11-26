@@ -1,6 +1,13 @@
 # paperclip-flux
 
-[Paperclip](https://github.com/paperclipai/paperclip) (MIT) packaged for Flux.
+[Paperclip](https://github.com/paperclipai/paperclip) (MIT) packaged for Flux:
+`runonflux/paperclip-flux` on Docker Hub.
+
+| Tag | Meaning |
+|---|---|
+| `latest` | the newest tested image; running instances follow it |
+| `1.0.0` … | this repository's `VERSION` |
+| `paperclip-2026.1117.0` … | the Paperclip release inside |
 
 ## Why a separate image
 
@@ -9,12 +16,12 @@ Flux accepts images up to 5,000 MB of compressed layers. Upstream
 
 | Tag | Compressed |
 |---|---|
-| `latest` (v2026.1117.0, 2026-11-18) | 4,911 MB |
+| `2026.1117.0` (= `latest`, 2026-11-18) | 4,911 MB |
 | `canary` (2026-11-25) | 5,648 MB, over the limit |
-| this image (from v2026.1117.0) | **1,880 MB** |
+| this image (from 2026.1117.0) | **1,880 MB** |
 
-This image is the upstream release copied into a clean
-`node:24.22.3-trixie-slim`, without:
+This image is the upstream release copied into a clean `node:<same Node>-trixie-slim`,
+without:
 
 - `/opt/paperclip-runner`: the remote sandbox provider pack (~3.7 GB unpacked).
   Only remote OpenCode/ACPX runs in external sandboxes read it.
@@ -27,7 +34,7 @@ Upstream application files are unchanged.
 
 | Variable | Value |
 |---|---|
-| `DATABASE_URL` | **required.** `authenticated` + `public` refuses the embedded PostgreSQL |
+| `DATABASE_URL` | **required**, PostgreSQL **15 or newer**. `authenticated` + `public` refuses the embedded database, and the migrations use `NULLS NOT DISTINCT`, which 14 rejects |
 | `PAPERCLIP_PUBLIC_URL` | the app's https domain |
 | `BETTER_AUTH_SECRET` | `openssl rand -hex 32`, generated once, never changed |
 | `PAPERCLIP_TOOL_ACTION_SIGNING_SECRET` | `openssl rand -hex 32`, generated once, never changed |
@@ -39,6 +46,9 @@ Port `3100`, data in `/paperclip` (uploads, agent workspaces, local secrets
 key). The image defaults to `PAPERCLIP_DEPLOYMENT_EXPOSURE=public` and
 `PAPERCLIP_TELEMETRY_DISABLED=1`.
 
+One server process can open up to 73 database connections (upstream
+`docs/deploy/database.md`); it held 11 when idle.
+
 ### Owner invite
 
 `flux-bootstrap.mjs` runs next to the server. Once `/api/health` reports
@@ -46,20 +56,32 @@ key). The image defaults to `PAPERCLIP_DEPLOYMENT_EXPOSURE=public` and
 `bootstrap_ceo` invite, the same row `paperclipai auth bootstrap-ceo` writes.
 It does nothing when an admin exists or the invite is already stored.
 
-## Local test (2026-11-26, v2026.1117.0, PostgreSQL 15.20)
+## Build and test
 
-- Migrations applied on PostgreSQL 15 (the `flux-pg-cluster` major); the server
-  listened about 25 s after start.
-- The owner invite was stored. The owner signed up, accepted it and became
-  instance admin (`bootstrapStatus: ready`). The token then returned "Invite
-  not found" for anyone else.
-- Sign-up stays open: a stranger can register but sees no company.
-- After a restart, the bootstrap step reported "ready; nothing to do".
-- `docker stop` finished in 2 s with a graceful drain.
-- Idle: ~500 MB RAM for the app, 11 database connections. Upstream documents
-  up to 73 per process.
-- `claude` 2.1.325, `codex` 0.169.0 and `git` run as user `node`.
+```sh
+docker build -t paperclip-flux:dev .
+bash tests/image-test.sh paperclip-flux:dev postgres:15-alpine
+```
 
-Not tested yet: a real agent run with an API key, behind the Flux proxy
-(Better Auth rate limiting keys on the client IP header), failover, and an
-upgrade from one release to the next.
+The image test checks the first boot, the owner invite, that a stranger who
+signs up gets nothing, that the used token is spent, a restart, and the agent
+CLIs. The host port must equal the container port (3100), because Better Auth
+rejects a sign-up whose Origin port differs.
+
+`scripts/upstream.mjs` reads a release from GitHub and GHCR without pulling it
+(`latest`, `info <version>`), and `apply <version>` pins the Dockerfile to it.
+
+## Publishing
+
+- `build.yml` checks the pins against the registry, builds, fails above
+  4,500 MB compressed, runs the image test, and on `main` only pushes
+  `latest`, `VERSION` and `paperclip-<release>`.
+- `paperclip-update.yml` looks for a new stable release twice on Mondays and
+  Thursdays and opens a pull request; it never publishes. Merging is the
+  decision, because FluxOS moves every instance on `latest` within six hours.
+
+Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.
+
+## Versions
+
+- 1.0.0: Paperclip 2026.1117.0.

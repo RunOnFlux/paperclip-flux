@@ -1,0 +1,89 @@
+name: Test, build and publish
+
+# Publishing :latest reaches running instances: FluxOS checks every app's tag every six hours and
+# soft-redeploys onto a new image (Paperclip then runs its migrations at start). So the image is
+# tested before it is pushed, and only main publishes: a pull request, or a manual run on another
+# branch, only tests.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+env:
+  IMAGE_NAME: runonflux/paperclip-flux
+  # Flux refuses images over 5,000 MB of compressed layers. Stop well before that.
+  MAX_COMPRESSED_MB: 4500
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Scripts parse
+        run: |
+          node --check flux-bootstrap.mjs
+          node --check scripts/upstream.mjs
+          sh -n flux-start.sh
+          bash -n tests/image-test.sh
+      - name: Version is a version
+        run: grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+' VERSION
+      - name: Dockerfile pins match the registry
+        run: |
+          v="$(node scripts/upstream.mjs current)"
+          node scripts/upstream.mjs info "$v" | tee upstream.env
+          for k in UPSTREAM_DIGEST PAPERCLIP_BUILD_VERSION PAPERCLIP_BUILD_COMMIT; do
+            want="$(sed -n "s/^$k=//p" upstream.env)"
+            grep -qx "ARG $k=$want" Dockerfile || { echo "::error::Dockerfile $k is not $want"; exit 1; }
+          done
+          node="$(sed -n 's/^NODE_VERSION=//p' upstream.env)"
+          grep -qx "FROM node:${node}-trixie-slim" Dockerfile || { echo "::error::base must be node:${node}-trixie-slim"; exit 1; }
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      # The upstream image unpacks to ~16 GB and ours to ~8 GB; the runner starts with ~14 GB free.
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          docker system prune -af >/dev/null
+          df -h /
+      - name: Build
+        run: |
+          echo "VERSION=$(tr -d '[:space:]' <VERSION)" >>"$GITHUB_ENV"
+          docker build -t paperclip-flux:ci \
+            --build-arg FLUX_IMAGE_VERSION="$(tr -d '[:space:]' <VERSION)" \
+            --build-arg REVISION="${{ github.sha }}" .
+          echo "PAPERCLIP_VERSION=$(docker run --rm --entrypoint printenv paperclip-flux:ci PAPERCLIP_VERSION)" >>"$GITHUB_ENV"
+          # The upstream image is only a build source; drop it before the size check and the test.
+          docker images -q ghcr.io/paperclipai/paperclip | xargs -r docker image rm -f
+          df -h /
+      - name: Compressed size is under the Flux limit
+        run: |
+          mb=$(( $(docker save paperclip-flux:ci | gzip -1 | wc -c) / 1000000 ))
+          echo "compressed: ${mb} MB (limit ${MAX_COMPRESSED_MB})" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$mb" -le "$MAX_COMPRESSED_MB" ]
+      - name: Image test (PostgreSQL 15, first boot, owner invite, restart)
+        run: bash tests/image-test.sh paperclip-flux:ci postgres:15-alpine
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Push the tested image
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        run: |
+          # paperclip-<version>: which Paperclip release an image carries.
+          for t in latest "${VERSION}" "paperclip-${PAPERCLIP_VERSION}"; do
+            docker tag paperclip-flux:ci "${IMAGE_NAME}:${t}"
+            docker push "${IMAGE_NAME}:${t}"
+          done

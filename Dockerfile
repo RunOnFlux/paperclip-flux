@@ -11,20 +11,30 @@
 # Files are copied into a clean base. Deleting them in a layer on top of the
 # upstream image would not make the pull any smaller.
 #
-# UPSTREAM is pinned by digest; bump it together with PAPERCLIP_VERSION.
-ARG UPSTREAM=ghcr.io/paperclipai/paperclip@sha256:bdf38d10544dc6c831e16dc027f23ad586353ef3be1a1b2c6979e63b956aceb1
-
-FROM ${UPSTREAM} AS upstream
-
-FROM node:24.22.3-trixie-slim
+# The upstream release, pinned by tag and digest. .github/workflows/
+# paperclip-update.yml moves these four lines together; the base must stay on
+# the Node release upstream ships (docker run --rm <upstream> node -v).
 ARG PAPERCLIP_VERSION=2026.1117.0
-# Upstream's stamped values (docker inspect <UPSTREAM>), so the UI and
+ARG UPSTREAM_DIGEST=sha256:bdf38d10544dc6c831e16dc027f23ad586353ef3be1a1b2c6979e63b956aceb1
+# Upstream's stamped build values (docker inspect <upstream>), so the UI and
 # /api/health report the real release.
 ARG PAPERCLIP_BUILD_VERSION=v2026.1117.0-0-gc0f132898
 ARG PAPERCLIP_BUILD_COMMIT=c0f132898d2a2677312d8c72096187b27a3d9a38
+
+FROM ghcr.io/paperclipai/paperclip:${PAPERCLIP_VERSION}@${UPSTREAM_DIGEST} AS upstream
+
+FROM node:24.22.3-trixie-slim
+ARG PAPERCLIP_VERSION
+ARG PAPERCLIP_BUILD_VERSION
+ARG PAPERCLIP_BUILD_COMMIT
+ARG FLUX_IMAGE_VERSION=dev
+ARG REVISION=
 LABEL org.opencontainers.image.title="paperclip-flux" \
       org.opencontainers.image.description="Paperclip packaged for Flux" \
-      org.opencontainers.image.version="${PAPERCLIP_VERSION}" \
+      org.opencontainers.image.version="${FLUX_IMAGE_VERSION}" \
+      org.opencontainers.image.revision="${REVISION}" \
+      org.opencontainers.image.source="https://github.com/RunOnFlux/paperclip-flux" \
+      io.runonflux.paperclip.version="${PAPERCLIP_VERSION}" \
       org.opencontainers.image.licenses="MIT"
 
 # Same OS tools as upstream (base + production stages), minus tailscale.
@@ -63,6 +73,8 @@ ENV NODE_ENV=production \
   PAPERCLIP_INSTANCE_ID=default \
   PAPERCLIP_BUILD_VERSION=${PAPERCLIP_BUILD_VERSION} \
   PAPERCLIP_BUILD_COMMIT=${PAPERCLIP_BUILD_COMMIT} \
+  PAPERCLIP_VERSION=${PAPERCLIP_VERSION} \
+  FLUX_IMAGE_VERSION=${FLUX_IMAGE_VERSION} \
   USER_UID=1000 \
   USER_GID=1000 \
   PAPERCLIP_CONFIG=/paperclip/instances/default/config.json \
