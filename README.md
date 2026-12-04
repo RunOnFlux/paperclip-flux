@@ -85,4 +85,6 @@ Secrets: `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`.
 
 ## Versions
 
+- 1.0.1: Paperclip 2026.1202.0 (from 2026.1117.0; upstream image 5031 MB). Release notes: https://github.com/paperclipai/paperclip/releases/tag/v2026.1202.0
+
 - 1.0.0: Paperclip 2026.1117.0.
