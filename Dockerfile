@@ -14,16 +14,16 @@
 # The upstream release, pinned by tag and digest. .github/workflows/
 # paperclip-update.yml moves these four lines together; the base must stay on
 # the Node release upstream ships (docker run --rm <upstream> node -v).
-ARG PAPERCLIP_VERSION=2026.1117.0
-ARG UPSTREAM_DIGEST=sha256:bdf38d10544dc6c831e16dc027f23ad586353ef3be1a1b2c6979e63b956aceb1
+ARG PAPERCLIP_VERSION=2026.1207.0
+ARG UPSTREAM_DIGEST=sha256:587d4519df5ddeb56b1f23f69692211f959b6ce7ed64dab8c91e8bec89d114f2
 # Upstream's stamped build values (docker inspect <upstream>), so the UI and
 # /api/health report the real release.
-ARG PAPERCLIP_BUILD_VERSION=v2026.1117.0-0-gc0f132898
-ARG PAPERCLIP_BUILD_COMMIT=c0f132898d2a2677312d8c72096187b27a3d9a38
+ARG PAPERCLIP_BUILD_VERSION=v2026.1207.0-0-g89c6e38ad
+ARG PAPERCLIP_BUILD_COMMIT=89c6e38ad182962d6deb99f58580b822131316f2
 
 FROM ghcr.io/paperclipai/paperclip:${PAPERCLIP_VERSION}@${UPSTREAM_DIGEST} AS upstream
 
-FROM node:24.22.3-trixie-slim
+FROM node:24.23.0-trixie-slim
 ARG PAPERCLIP_VERSION
 ARG PAPERCLIP_BUILD_VERSION
 ARG PAPERCLIP_BUILD_COMMIT
